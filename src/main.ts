@@ -5,12 +5,28 @@ import { el } from './ui/dom.ts';
 import { createTodayView, type TodayViewController } from './ui/todayView.ts';
 import { createTimetableView, type TimetableViewController } from './ui/timetableView.ts';
 import { createProjectsView, type ProjectsViewController } from './ui/projectsView.ts';
+import { createBrandLogo } from './ui/logo.ts';
+import { initTheme, toggleTheme, type ThemeMode } from './ui/theme.ts';
+import { openUtilitiesModal } from './ui/utilitiesModal.ts';
 
 type ActiveView = 'today' | 'timetable' | 'projects';
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  const tag = target.tagName;
+  return (
+    tag === 'INPUT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SELECT' ||
+    target.isContentEditable
+  );
+}
 
 async function bootstrap(): Promise<void> {
   const appRoot = document.getElementById('app');
   if (!appRoot) return;
+
+  let currentTheme: ThemeMode = initTheme();
 
   try {
     await getDb();
@@ -47,9 +63,42 @@ async function bootstrap(): Promise<void> {
   };
   updateClock();
 
+  const themeBtn = el('button', {
+    type: 'button',
+    className: 'btn btn-secondary btn-sm theme-toggle-btn',
+    title: 'Toggle Dark / Light Mode (Alt+D)',
+    'aria-label': 'Toggle Dark or Light Mode',
+  });
+  const syncThemeBtnLabel = () => {
+    themeBtn.textContent = currentTheme === 'dark' ? '☀ Light' : '☾ Dark';
+  };
+  syncThemeBtnLabel();
+  const handleToggleTheme = () => {
+    currentTheme = toggleTheme();
+    syncThemeBtnLabel();
+  };
+  themeBtn.addEventListener('click', handleToggleTheme);
+
+  const utilitiesBtn = el(
+    'button',
+    {
+      type: 'button',
+      className: 'btn btn-secondary btn-sm',
+      title: 'Keyboard Shortcuts & Data Backup (?)',
+      'aria-label': 'Keyboard Shortcuts and Data Backup',
+    },
+    ['?']
+  );
+  const openShortcutsAndBackup = () => {
+    openUtilitiesModal(async () => {
+      await switchView(currentView);
+    });
+  };
+  utilitiesBtn.addEventListener('click', openShortcutsAndBackup);
+
   const topbar = el('header', { className: 'topbar' }, [
     el('div', { className: 'topbar-brand' }, [
-      el('span', { className: 'brand-dot' }),
+      createBrandLogo(),
       el('span', {}, ['Hate Planner']),
     ]),
     el('nav', { className: 'nav-tabs', 'aria-label': 'Main navigation' }, [
@@ -57,7 +106,7 @@ async function bootstrap(): Promise<void> {
       timetableTabBtn,
       projectsTabBtn,
     ]),
-    clockEl,
+    el('div', { className: 'topbar-right' }, [clockEl, themeBtn, utilitiesBtn]),
   ]);
 
   const viewContainer = el('main', { className: 'view-container' });
@@ -101,6 +150,75 @@ async function bootstrap(): Promise<void> {
   });
 
   await switchView('today');
+
+  // In-app keyboard shortcuts (works identically on Linux Wayland and X11)
+  window.addEventListener('keydown', (event) => {
+    const hasOpenDialog = document.querySelector('dialog[open]') !== null;
+    if (hasOpenDialog) return;
+
+    const key = event.key.toLowerCase();
+    const typing = isTypingTarget(event.target);
+
+    // Ctrl+Shift+N or Alt+N: Quick-add context-aware note from any tab
+    if (
+      ((event.ctrlKey || event.metaKey) && event.shiftKey && key === 'n') ||
+      (event.altKey && !event.ctrlKey && !event.metaKey && key === 'n')
+    ) {
+      event.preventDefault();
+      void (async () => {
+        if (currentView !== 'today') {
+          await switchView('today');
+        }
+        await todayController?.triggerQuickNote();
+      })();
+      return;
+    }
+
+    // Ctrl+K (anywhere) or '/' (when not typing): focus Notes keyword search
+    if (
+      ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && key === 'k') ||
+      (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === '/')
+    ) {
+      event.preventDefault();
+      void (async () => {
+        if (currentView !== 'today') {
+          await switchView('today');
+        }
+        todayController?.focusNoteSearch();
+      })();
+      return;
+    }
+
+    // Alt+1 / Alt+2 / Alt+3: switch main views
+    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (event.key === '1') {
+        event.preventDefault();
+        if (currentView !== 'today') void switchView('today');
+        return;
+      }
+      if (event.key === '2') {
+        event.preventDefault();
+        if (currentView !== 'timetable') void switchView('timetable');
+        return;
+      }
+      if (event.key === '3') {
+        event.preventDefault();
+        if (currentView !== 'projects') void switchView('projects');
+        return;
+      }
+      if (key === 'd') {
+        event.preventDefault();
+        handleToggleTheme();
+        return;
+      }
+    }
+
+    // '?' (when not typing): open Shortcuts & Backup modal
+    if (!typing && !event.ctrlKey && !event.metaKey && !event.altKey && event.key === '?') {
+      event.preventDefault();
+      openShortcutsAndBackup();
+    }
+  });
 
   // Keep clock and live active-slot highlight in sync without disrupting note editing.
   window.setInterval(() => {

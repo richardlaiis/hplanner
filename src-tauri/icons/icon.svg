@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="hp-bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#13192b"/>
+      <stop offset="55%" stop-color="#0b1020"/>
+      <stop offset="100%" stop-color="#060913"/>
+    </linearGradient>
+    <linearGradient id="hp-rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#64748b" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1e293b" stop-opacity="0.25"/>
+    </linearGradient>
+    <linearGradient id="hp-pillar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#cbd5e1"/>
+    </linearGradient>
+    <linearGradient id="hp-slash" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="52%" stop-color="#f97316"/>
+      <stop offset="100%" stop-color="#fbbf24"/>
+    </linearGradient>
+    <radialGradient id="hp-glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#f97316" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#f97316" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="hp-tile-clip">
+      <rect x="8" y="8" width="496" height="496" rx="116"/>
+    </clipPath>
+  </defs>
+
+  <!-- Edge-to-edge obsidian squircle -->
+  <rect x="8" y="8" width="496" height="496" rx="116" fill="url(#hp-bg)"/>
+
+  <!-- Subtle rigid planner grid being defied -->
+  <g clip-path="url(#hp-tile-clip)" stroke="#94a3b8" stroke-opacity="0.14" stroke-width="3">
+    <line x1="172" y1="0" x2="172" y2="512"/>
+    <line x1="340" y1="0" x2="340" y2="512"/>
+    <line x1="0" y1="172" x2="512" y2="172"/>
+    <line x1="0" y1="340" x2="512" y2="340"/>
+  </g>
+
+  <!-- Ambient warm aura behind the slash -->
+  <circle cx="264" cy="252" r="175" fill="url(#hp-glow)"/>
+
+  <!-- Left schedule pillar (split subtly to evoke time blocks) -->
+  <rect x="116" y="106" width="58" height="176" rx="22" fill="url(#hp-pillar)"/>
+  <rect x="116" y="302" width="58" height="104" rx="22" fill="#64748b" fill-opacity="0.72"/>
+
+  <!-- Right schedule pillar -->
+  <rect x="338" y="106" width="58" height="104" rx="22" fill="#64748b" fill-opacity="0.72"/>
+  <rect x="338" y="230" width="58" height="176" rx="22" fill="url(#hp-pillar)"/>
+
+  <!-- Dynamic coral-to-amber temporal slash forming the iconic 'H' crossbar & anti-planner strike -->
+  <path
+    d="M110 342 L372 134 C388 121 411 124 422 140 C433 156 428 179 412 191 L150 399 C134 412 111 409 100 393 C89 377 94 354 110 342 Z"
+    fill="#0b1020"
+    opacity="0.55"
+    transform="translate(0 12)"
+  />
+  <path
+    d="M110 338 L372 130 C388 117 411 120 422 136 C433 152 428 175 412 187 L150 395 C134 408 111 405 100 389 C89 373 94 350 110 338 Z"
+    fill="url(#hp-slash)"
+  />
+
+  <!-- Live NOW capture pulse dot locked onto the active moment -->
+  <circle cx="386" cy="158" r="24" fill="#ffffff" fill-opacity="0.28"/>
+  <circle cx="386" cy="158" r="13" fill="#ffffff"/>
+
+  <!-- Crisp outer border rim so it pops on dark and light docks -->
+  <rect x="11" y="11" width="490" height="490" rx="113" fill="none" stroke="url(#hp-rim)" stroke-width="6"/>
+</svg>

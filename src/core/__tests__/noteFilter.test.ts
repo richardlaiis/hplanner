@@ -94,4 +94,26 @@ describe('noteFilter', () => {
     assert.equal(isSameLocalDate(jan1, new Date(2027, 0, 1, 23, 59, 0)), true);
     assert.equal(isSameLocalDate(jan1, dec31), false);
   });
+
+  it('filters notes by case-insensitive keyword query across content and resolved labels', () => {
+    const byContent = filterNotes(sampleNotes, 'all', null, 'ADVISOR');
+    assert.deepEqual(
+      byContent.map((n) => n.id),
+      [3]
+    );
+
+    const byLabel = filterNotes(sampleNotes, 'all', null, 'algorithms', (n) =>
+      n.linked_template_id === 1 ? 'Algorithms' : ''
+    );
+    assert.deepEqual(
+      byLabel.map((n) => n.id),
+      [1, 4]
+    );
+
+    const combined = filterNotes(sampleNotes, 'template:1', '2026-12-25', 'prep');
+    assert.deepEqual(
+      combined.map((n) => n.id),
+      [4]
+    );
+  });
 });

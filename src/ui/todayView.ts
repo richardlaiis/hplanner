@@ -6,6 +6,7 @@ import type {
   Task,
 } from '../core/types.ts';
 import { isSlotActive, resolveCurrentContext } from '../core/contextResolver.ts';
+import { renderSafeMarkdown } from '../core/markdown.ts';
 import {
   filterNotes,
   isSameLocalDate,
@@ -55,6 +56,8 @@ interface TimelineEntry {
 export interface TodayViewController {
   mount: (container: HTMLElement) => Promise<void>;
   refreshLiveIndicators: () => void;
+  triggerQuickNote: () => Promise<void>;
+  focusNoteSearch: () => void;
   destroy: () => void;
 }
 
@@ -90,13 +93,18 @@ export function createTodayView(): TodayViewController {
   let showAddEventForm = false;
   let noteContextFilter: NoteContextFilter = 'all';
   let noteDateFilter: string | null = null;
+  let noteSearchQuery = '';
   let pendingFocusNoteId: number | null = null;
   let lastCreatedBanner: string | null = null;
 
+  const previewNoteIds = new Set<number>();
   const saveTimers = new Map<number, number>();
 
   let timelineListEl: HTMLElement | null = null;
   let contextBannerEl: HTMLElement | null = null;
+  let notesListEl: HTMLElement | null = null;
+  let notesCountEl: HTMLElement | null = null;
+  let searchInputEl: HTMLInputElement | null = null;
 
   function buildTimelineForDate(targetDate: Date): TimelineEntry[] {
     const targetDow = targetDate.getDay();
@@ -431,34 +439,78 @@ export function createTodayView(): TodayViewController {
     return form;
   }
 
+  async function createQuickContextNote(): Promise<void> {
+    const freshNow = new Date();
+    // Refresh today's events before resolving so quick-note always uses up-to-date schedules.
+    actualTodayEvents = await listEventsForDate(freshNow);
+    const match = resolveCurrentContext(freshNow, actualTodayEvents, templates);
+    const newId = await createNote({
+      content: '',
+      linked_event_id: match.linkedEventId,
+      linked_template_id: match.linkedTemplateId,
+    });
+
+    noteContextFilter = 'all';
+    noteSearchQuery = '';
+    const todayStr = toLocalDateString(freshNow);
+    if (noteDateFilter !== null && noteDateFilter !== todayStr) {
+      noteDateFilter = todayStr;
+    }
+    previewNoteIds.delete(newId);
+    pendingFocusNoteId = newId;
+    lastCreatedBanner = match.label
+      ? `Auto-linked new note to: ${match.label}`
+      : 'No active or nearby schedule found — placed in Uncategorized Inbox.';
+    await reloadAndRender();
+  }
+
+  function populateNotesList(): void {
+    if (!notesListEl) return;
+    notesListEl.replaceChildren();
+
+    const visibleNotes = filterNotes(
+      notes,
+      noteContextFilter,
+      noteDateFilter,
+      noteSearchQuery,
+      (n) => resolveNoteLabel(n).label
+    );
+
+    if (notesCountEl) {
+      notesCountEl.textContent = `${visibleNotes.length}/${notes.length}`;
+    }
+
+    if (visibleNotes.length === 0) {
+      let emptyMsg = 'No notes match this filter yet. Click "+ New Note" to capture a thought.';
+      if (noteSearchQuery.trim()) {
+        emptyMsg = `No notes match "${noteSearchQuery.trim()}".`;
+      } else if (noteDateFilter) {
+        emptyMsg = `No notes found for ${noteDateFilter} with this filter.`;
+      }
+      notesListEl.append(el('div', { className: 'empty-state' }, [emptyMsg]));
+      return;
+    }
+
+    for (const note of visibleNotes) {
+      notesListEl.append(buildNoteCard(note));
+    }
+  }
+
   function renderNotesSection(parent: HTMLElement): void {
     const now = new Date();
     const currentMatch = resolveCurrentContext(now, actualTodayEvents, templates);
 
     const newNoteBtn = el(
       'button',
-      { type: 'button', className: 'btn btn-primary btn-sm' },
+      {
+        type: 'button',
+        className: 'btn btn-primary btn-sm',
+        title: 'Create a new time-aware note (Ctrl+Shift+N / Alt+N)',
+      },
       ['+ New Note']
     );
-    newNoteBtn.addEventListener('click', async () => {
-      const freshNow = new Date();
-      const match = resolveCurrentContext(freshNow, actualTodayEvents, templates);
-      const newId = await createNote({
-        content: '',
-        linked_event_id: match.linkedEventId,
-        linked_template_id: match.linkedTemplateId,
-      });
-
-      noteContextFilter = 'all';
-      const todayStr = toLocalDateString(freshNow);
-      if (noteDateFilter !== null && noteDateFilter !== todayStr) {
-        noteDateFilter = todayStr;
-      }
-      pendingFocusNoteId = newId;
-      lastCreatedBanner = match.label
-        ? `Auto-linked new note to: ${match.label}`
-        : 'No active or nearby schedule found — placed in Uncategorized Inbox.';
-      await reloadAndRender();
+    newNoteBtn.addEventListener('click', () => {
+      void createQuickContextNote();
     });
 
     const header = el('div', { className: 'column-header' }, [
@@ -473,6 +525,46 @@ export function createTodayView(): TodayViewController {
 
     contextBannerEl = el('div', { className: 'context-banner' });
     updateContextBanner(contextBannerEl, currentMatch);
+
+    // Keyword search bar
+    const searchInput = el('input', {
+      type: 'search',
+      className: 'input input-search',
+      placeholder: 'Search notes or course... (Ctrl+K)',
+      value: noteSearchQuery,
+      'aria-label': 'Search notes',
+    });
+    searchInputEl = searchInput;
+
+    const clearSearchBtn = el(
+      'button',
+      {
+        type: 'button',
+        className: `icon-btn search-clear-btn${noteSearchQuery ? '' : ' is-hidden'}`,
+        'aria-label': 'Clear search',
+        title: 'Clear search',
+      },
+      ['×']
+    );
+
+    searchInput.addEventListener('input', () => {
+      noteSearchQuery = searchInput.value;
+      clearSearchBtn.classList.toggle('is-hidden', !noteSearchQuery);
+      populateNotesList();
+    });
+
+    clearSearchBtn.addEventListener('click', () => {
+      noteSearchQuery = '';
+      searchInput.value = '';
+      clearSearchBtn.classList.add('is-hidden');
+      populateNotesList();
+      searchInput.focus();
+    });
+
+    const searchWrap = el('div', { className: 'notes-search-bar' }, [
+      searchInput,
+      clearSearchBtn,
+    ]);
 
     // Context filter dropdown
     const filterSelect = el('select', {
@@ -532,7 +624,7 @@ export function createTodayView(): TodayViewController {
       render();
     });
 
-    const visibleNotes = filterNotes(notes, noteContextFilter, noteDateFilter);
+    notesCountEl = el('span', { className: 'notes-count-label' });
 
     const toolbar = el('div', { className: 'notes-toolbar' }, [
       el('div', { className: 'toolbar-group' }, [
@@ -544,9 +636,7 @@ export function createTodayView(): TodayViewController {
         noteDateInput,
         dateQuickBtn,
       ]),
-      el('span', { className: 'notes-count-label' }, [
-        `${visibleNotes.length}/${notes.length}`,
-      ]),
+      notesCountEl,
     ]);
 
     parent.append(header, contextBannerEl);
@@ -568,22 +658,11 @@ export function createTodayView(): TodayViewController {
       parent.append(notice);
     }
 
-    parent.append(toolbar);
+    parent.append(searchWrap, toolbar);
 
-    const notesList = el('div', { className: 'notes-list' });
-
-    if (visibleNotes.length === 0) {
-      const emptyMsg = noteDateFilter
-        ? `No notes found for ${noteDateFilter} with this filter.`
-        : 'No notes match this filter yet. Click "+ New Note" to capture a thought.';
-      notesList.append(el('div', { className: 'empty-state' }, [emptyMsg]));
-    } else {
-      for (const note of visibleNotes) {
-        notesList.append(buildNoteCard(note));
-      }
-    }
-
-    parent.append(notesList);
+    notesListEl = el('div', { className: 'notes-list' });
+    populateNotesList();
+    parent.append(notesListEl);
   }
 
   function updateContextBanner(bannerEl: HTMLElement, match: ContextMatch): void {
@@ -654,6 +733,13 @@ export function createTodayView(): TodayViewController {
       `Created ${formatTimestampShort(note.created_at)}`,
     ]);
 
+    const isPreview = previewNoteIds.has(note.id);
+    const previewToggleBtn = el(
+      'button',
+      { type: 'button', className: 'btn-link' },
+      [isPreview ? 'Edit' : 'Preview']
+    );
+
     const deleteBtn = el(
       'button',
       { type: 'button', className: 'btn-link btn-danger-text' },
@@ -665,56 +751,93 @@ export function createTodayView(): TodayViewController {
         window.clearTimeout(existingTimer);
         saveTimers.delete(note.id);
       }
+      previewNoteIds.delete(note.id);
       await deleteNote(note.id);
       await reloadAndRender();
     });
 
-    const textarea = el('textarea', {
-      className: 'note-textarea',
-      placeholder: 'Write your note here...',
-      rows: '3',
-    });
-    textarea.value = note.content;
+    let bodyNode: HTMLElement;
+    let flushPendingSave: (() => Promise<void>) | null = null;
 
-    const persistContent = async () => {
-      const existingTimer = saveTimers.get(note.id);
-      if (existingTimer) {
-        window.clearTimeout(existingTimer);
-        saveTimers.delete(note.id);
-      }
-      const nextValue = textarea.value;
-      if (nextValue === note.content) return;
-      saveStatus.textContent = 'Saving...';
-      await updateNoteContent(note.id, nextValue);
-      note.content = nextValue;
-      note.updated_at = toLocalIsoString(new Date());
-      saveStatus.textContent = 'Saved';
-    };
-
-    textarea.addEventListener('input', () => {
-      saveStatus.textContent = 'Unsaved...';
-      const prevTimer = saveTimers.get(note.id);
-      if (prevTimer) window.clearTimeout(prevTimer);
-      const timer = window.setTimeout(() => {
-        void persistContent();
-      }, 500);
-      saveTimers.set(note.id, timer);
-    });
-
-    textarea.addEventListener('blur', () => {
-      void persistContent();
-    });
-
-    if (pendingFocusNoteId === note.id) {
-      pendingFocusNoteId = null;
-      queueMicrotask(() => {
-        textarea.focus();
+    if (isPreview) {
+      const previewEl = el('div', {
+        className: 'note-markdown-preview',
+        title: 'Double-click to edit',
       });
+      // Safe: renderSafeMarkdown strictly escapes all HTML entities before wrapping markdown tags.
+      previewEl.innerHTML = renderSafeMarkdown(note.content);
+      previewEl.addEventListener('dblclick', () => {
+        previewNoteIds.delete(note.id);
+        pendingFocusNoteId = note.id;
+        populateNotesList();
+      });
+      bodyNode = previewEl;
+    } else {
+      const textarea = el('textarea', {
+        className: 'note-textarea',
+        placeholder: 'Write your note... (Markdown: # heading, **bold**, - [ ] checklist, `code`)',
+        rows: '3',
+      });
+      textarea.value = note.content;
+
+      const persistContent = async () => {
+        const existingTimer = saveTimers.get(note.id);
+        if (existingTimer) {
+          window.clearTimeout(existingTimer);
+          saveTimers.delete(note.id);
+        }
+        const nextValue = textarea.value;
+        if (nextValue === note.content) return;
+        note.content = nextValue;
+        saveStatus.textContent = 'Saving...';
+        await updateNoteContent(note.id, nextValue);
+        note.updated_at = toLocalIsoString(new Date());
+        saveStatus.textContent = 'Saved';
+      };
+
+      flushPendingSave = persistContent;
+
+      textarea.addEventListener('input', () => {
+        saveStatus.textContent = 'Unsaved...';
+        const prevTimer = saveTimers.get(note.id);
+        if (prevTimer) window.clearTimeout(prevTimer);
+        const timer = window.setTimeout(() => {
+          void persistContent();
+        }, 500);
+        saveTimers.set(note.id, timer);
+      });
+
+      textarea.addEventListener('blur', () => {
+        void persistContent();
+      });
+
+      if (pendingFocusNoteId === note.id) {
+        pendingFocusNoteId = null;
+        queueMicrotask(() => {
+          textarea.focus();
+        });
+      }
+
+      bodyNode = textarea;
     }
 
+    previewToggleBtn.addEventListener('click', async () => {
+      if (isPreview) {
+        previewNoteIds.delete(note.id);
+        pendingFocusNoteId = note.id;
+      } else {
+        if (flushPendingSave) await flushPendingSave();
+        previewNoteIds.add(note.id);
+      }
+      populateNotesList();
+    });
+
     return el('article', { className: 'note-card' }, [
-      el('div', { className: 'note-card-header' }, [badge, deleteBtn]),
-      textarea,
+      el('div', { className: 'note-card-header' }, [
+        badge,
+        el('div', { className: 'note-header-actions' }, [previewToggleBtn, deleteBtn]),
+      ]),
+      bodyNode,
       el('div', { className: 'note-card-footer' }, [
         el('label', { className: 'relink-control' }, [
           el('span', { className: 'relink-label' }, ['Reassign:']),
@@ -844,6 +967,15 @@ export function createTodayView(): TodayViewController {
         updateContextBanner(contextBannerEl, match);
       }
     },
+    async triggerQuickNote(): Promise<void> {
+      await createQuickContextNote();
+    },
+    focusNoteSearch(): void {
+      if (searchInputEl) {
+        searchInputEl.focus();
+        searchInputEl.select();
+      }
+    },
     destroy(): void {
       for (const timer of saveTimers.values()) {
         window.clearTimeout(timer);
@@ -851,6 +983,9 @@ export function createTodayView(): TodayViewController {
       saveTimers.clear();
       timelineListEl = null;
       contextBannerEl = null;
+      notesListEl = null;
+      notesCountEl = null;
+      searchInputEl = null;
       rootContainer = null;
     },
   };

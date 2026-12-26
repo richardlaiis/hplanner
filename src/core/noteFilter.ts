@@ -31,32 +31,43 @@ export function shiftLocalDate(date: Date, deltaDays: number): Date {
 }
 
 /**
- * Filters notes by an optional YYYY-MM-DD date filter and a context filter (all/inbox/template/event).
+ * Filters notes by optional YYYY-MM-DD date filter, context filter, and case-insensitive search query.
  */
 export function filterNotes(
   notes: readonly Note[],
   contextFilter: NoteContextFilter,
-  dateFilter: string | null
+  dateFilter: string | null,
+  searchQuery = '',
+  labelResolver?: (note: Note) => string
 ): Note[] {
   const normalizedDate = dateFilter && dateFilter.trim() ? dateFilter.trim() : null;
+  const normalizedQuery = searchQuery.trim().toLowerCase();
 
   return notes.filter((note) => {
     if (normalizedDate && getNoteDateStr(note) !== normalizedDate) {
       return false;
     }
 
-    if (contextFilter === 'all') return true;
     if (contextFilter === 'inbox') {
-      return note.linked_event_id === null && note.linked_template_id === null;
-    }
-    if (contextFilter.startsWith('template:')) {
+      if (note.linked_event_id !== null || note.linked_template_id !== null) {
+        return false;
+      }
+    } else if (contextFilter.startsWith('template:')) {
       const id = Number(contextFilter.slice('template:'.length));
-      return note.linked_template_id === id;
-    }
-    if (contextFilter.startsWith('event:')) {
+      if (note.linked_template_id !== id) return false;
+    } else if (contextFilter.startsWith('event:')) {
       const id = Number(contextFilter.slice('event:'.length));
-      return note.linked_event_id === id;
+      if (note.linked_event_id !== id) return false;
     }
+
+    if (normalizedQuery) {
+      const contentMatches = note.content.toLowerCase().includes(normalizedQuery);
+      const labelMatches = labelResolver
+        ? labelResolver(note).toLowerCase().includes(normalizedQuery)
+        : false;
+      if (!contentMatches && !labelMatches) return false;
+    }
+
     return true;
   });
 }
