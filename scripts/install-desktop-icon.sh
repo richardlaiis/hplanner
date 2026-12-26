@@ -24,12 +24,17 @@ for app_id in com.hateplanner.app hate_planner; do
   cp "${ICONS_SRC}/icon.svg" "${ICON_BASE}/scalable/apps/${app_id}.svg"
 done
 
+EXEC_BIN="${REPO_ROOT}/src-tauri/target/release/hate_planner"
+if [ ! -x "${EXEC_BIN}" ]; then
+  EXEC_BIN="${REPO_ROOT}/src-tauri/target/debug/hate_planner"
+fi
+
 cat > "${APP_BASE}/com.hateplanner.app.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=Hate Planner
 Comment=Personal time & context-aware notes app
-Exec=${REPO_ROOT}/src-tauri/target/debug/hate_planner
+Exec=${EXEC_BIN}
 Icon=com.hateplanner.app
 Terminal=false
 Categories=Utility;Office;
@@ -41,7 +46,7 @@ cat > "${APP_BASE}/hate_planner.desktop" <<EOF
 Type=Application
 Name=Hate Planner
 Comment=Personal time & context-aware notes app
-Exec=${REPO_ROOT}/src-tauri/target/debug/hate_planner
+Exec=${EXEC_BIN}
 Icon=com.hateplanner.app
 Terminal=false
 NoDisplay=true
