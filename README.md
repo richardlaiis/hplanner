@@ -10,16 +10,16 @@ Download the latest release from [**GitHub Releases**](https://github.com/richar
 
 - **Fedora / RHEL / openSUSE (`.rpm`)**:
   ```bash
-  sudo dnf install -y "./Hate Planner-*.rpm"
+  sudo dnf install -y ./hate-planner-*.rpm
   ```
 - **Ubuntu / Debian / Pop!_OS / Linux Mint (`.deb`)**:
   ```bash
-  sudo apt install -y "./Hate Planner_*.deb"
+  sudo apt install -y ./hate-planner_*.deb
   ```
 - **Universal Linux (`.AppImage`)**:
   ```bash
-  chmod +x "Hate Planner_*.AppImage"
-  ./"Hate Planner_*.AppImage"
+  chmod +x ./hate-planner_*.AppImage
+  ./hate-planner_*.AppImage
   ```
 
 > **Wayland / NVIDIA troubleshooting**: If you encounter a blank/white WebKitGTK window or DMABUF crash on Wayland + NVIDIA, launch with:

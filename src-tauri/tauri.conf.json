@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Hate Planner",
+  "productName": "hate-planner",
   "version": "0.1.0",
   "identifier": "com.hateplanner.app",
   "build": {
